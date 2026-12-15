@@ -11,7 +11,8 @@ Cada entrega depende da validação anterior. A etapa 1.4 foi validada no aparel
 - Preparar scripts e validar primeiro em dados fictícios. Para dados reais, apresentar comandos ao operador e aguardar autorização separada.
 - Pausar escritas para obter banco e imagens consistentes. Gerar dump PostgreSQL e cópia das variantes, manifesto SHA-256 e cópia cifrada fora da máquina. Guardar chaves separadamente. Documentar periodicidade, retenção, rotação e alerta de falha.
 - Restaurar em banco, volume e diretório de imagens isolados, sem sobrescrever a origem. Conferir hashes, contagens, vínculos, arquivos ausentes, acessos de amigos e bloqueios. Registrar data, duração e resultado sem dados pessoais.
-- Decisão pendente. **Começar do zero** simplifica a beta e preserva a instalação antiga separada. **Migrar** mantém contas e memórias, exige ensaio de compatibilidade, revisão de privacidade das contas existentes, nova sessão e possibilidade de reversão. Nenhuma opção autoriza apagar a origem.
+- Decisão confirmada. Começar do zero, sem importar contas, sessões ou fotos. Preservar a instalação antiga e comprovar a restauração de sua cópia externa cifrada. O [guia 2.1-B](backup-antigo.md) exige autorização específica para execução. A etapa 2.1-A foi validada com dados fictícios.
+- Antes do primeiro convite, validar também o backup do ambiente novo. A afirmação de cópias em outro local depende de evidência dessa proteção para a própria beta.
 
 ### 5. Reutilização de refresh token
 

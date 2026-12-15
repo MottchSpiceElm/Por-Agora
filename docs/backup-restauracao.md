@@ -1,5 +1,7 @@
 # Backup e restauração
 
+> Para preservar a instalação antiga e começar do zero, siga apenas o [guia 2.1-B](backup-antigo.md) após autorização. Não combine os procedimentos.
+
 > Para a etapa 2.1-A, use exclusivamente o [ensaio com dados fictícios](ensaio-backup.md). Os comandos abaixo são do fluxo legado de operação real e não fazem parte do ensaio.
 
 Escopo exclusivo do Compose original do Por Agora com serviço db, PostgreSQL 17, banco e papel agora e arquivos locais em backend/storage. Não use para um cluster compartilhado, armazenamento remoto ou outros bancos. Requer Bash, Docker Compose, GNU tar, sha256sum, OpenSSL e espaço para cópias completas. Execute sem rastreamento de shell, como usuário local. Não compartilhe logs privados.
