@@ -2,6 +2,7 @@
 import io
 import json
 import os
+from invite_lab import invited
 import re
 import secrets
 from urllib.error import HTTPError
@@ -41,7 +42,7 @@ password = secrets.token_hex(8)
 
 
 def register(handle, pwd):
-    return call('/register', body={'handle': handle, 'password': pwd})['token']
+    return call('/register', body=invited({'handle': handle, 'password': pwd}))['token']
 
 
 x = register(me, password)
@@ -102,8 +103,3 @@ act('request', status=404)
 act('unblock', y, me)
 assert state() == empty
 print('OK - perfil, seguir, amizade, privacidade e bloqueios')
-if os.getenv('G53') == '1':
-    act('request', z, me)
-    print('Login fictício e senha temporária', me, password)
-    print('Perfil com foto pública', target)
-    print('Pedido recebido de', other)

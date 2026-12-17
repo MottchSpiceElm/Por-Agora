@@ -4,4 +4,4 @@ Instale Gitleaks 8.24 ou posterior. Execute bash scripts/check-secrets.sh na ext
 
 Nunca envie chaves, arquivos de autenticação, credenciais locais, bancos, fotos, artefatos compilados ou backups. Não reutilize a senha do protótipo. Guarde os arquivos de acesso em local privado e em cópia criptografada separada. Não use shell em modo de rastreamento ao manipular segredos.
 
-O protótipo ainda não implementa convite, controle de tentativas, aviso de privacidade, confirmação de maioridade, denúncia ou exclusão de conta. Use somente em ambiente local de teste. Não há licença de redistribuição definida.
+A RC1 inclui limites por operação, cadastro por convite, exportação e exclusão de conta. Para relatar uma falha, consulte a [política de segurança](../SECURITY.md). Para denúncias de conteúdo, use denuncia@poragora.com.br.

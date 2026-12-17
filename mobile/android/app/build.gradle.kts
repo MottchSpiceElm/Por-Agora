@@ -6,7 +6,22 @@ plugins {
 
 val isolatedSessionTest = providers.gradleProperty("paIsolated").orNull == "true"
 
+val signRelease = providers.environmentVariable("PA_SIGN_RELEASE").orNull == "true"
+
 android {
+    if (signRelease) {
+        val keyFile = file(providers.environmentVariable("PA_KEYSTORE").get()).canonicalFile
+        require(keyFile.isFile && !keyFile.toPath().startsWith(rootDir.parentFile.parentFile.canonicalFile.toPath())) {
+            "Guarde o keystore fora da árvore do projeto."
+        }
+        signingConfigs.create("betaRelease") {
+            storeFile = keyFile
+            storeType = "PKCS12"
+            keyAlias = "por-agora"
+            storePassword = providers.environmentVariable("PA_STORE_PASSWORD").get()
+            keyPassword = storePassword
+        }
+    }
     namespace = "br.com.por_agora"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
@@ -18,6 +33,11 @@ android {
 
 
     buildTypes {
+        if (signRelease) {
+            getByName("release") {
+                signingConfig = signingConfigs.getByName("betaRelease")
+            }
+        }
         getByName("debug") {
             if (isolatedSessionTest) applicationIdSuffix = ".ensaio"
         }
@@ -46,9 +66,9 @@ flutter {
     source = "../.."
 }
 
-// Variante desativada enquanto não houver assinatura oficial.
+// Exige habilitação explícita e chave local.
 androidComponents {
     beforeVariants(selector().withBuildType("release")) { variant ->
-        variant.enable = false
+        variant.enable = signRelease
     }
 }

@@ -24,6 +24,11 @@ void main() {
     await t.tap(find.text('Criar conta'));
     await t.pumpAndSettle();
     expect(find.text('Já tenho conta'), findsOneWidget);
+    expect(find.text('Código de convite'), findsOneWidget);
+    await t.ensureVisible(find.text('Já tenho conta'));
+    await t.tap(find.text('Já tenho conta'));
+    await t.pumpAndSettle();
+    expect(find.text('Código de convite'), findsNothing);
   });
   testWidgets('Navegação e confirmação explícita', (t) async {
     t.view.physicalSize = const Size(360, 720);

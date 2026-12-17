@@ -1,6 +1,6 @@
 # Rascunho para revisão jurídica — aviso da beta
 
-**Não publicar nem exibir no cadastro ainda.** O texto abaixo descreve a operação planejada. O canal sugerido ainda precisa ser criado e testado.
+**Referência histórica. Não publicar.** O cadastro local usa o [aviso](../backend/src/legal/privacy.txt) e os [termos](../backend/src/legal/terms.txt) da etapa 2.4, ambos sujeitos a revisão jurídica. O texto abaixo descreve a operação planejada. O canal sugerido ainda precisa ser criado e testado.
 
 ## Antes de criar sua conta
 

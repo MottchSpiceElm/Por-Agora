@@ -1,62 +1,19 @@
-# Sessão persistente · teste local
+# Sessões seguras · Etapa 2.2
 
-A migração 002_sessions.sql acrescenta uma tabela ao banco. A migração 001 permanece intacta. O SQLx aplica as migrações ao iniciar. Nesta etapa use só a pasta de ensaio e um projeto Compose novo. Tokens antigos não têm identificador de sessão e exigem um novo login. Não é necessário recriar contas.
 
-## Como funciona
 
-- O login e o cadastro devolvem um JWT de 15 minutos e uma credencial de renovação aleatória. Cada login cria uma sessão independente com limite absoluto de 30 dias. Após esse prazo, entre novamente.
-- O app guarda apenas a credencial de renovação no armazenamento seguro da plataforma, com chave separada por endereço de API. Android usa Keystore e armazenamento cifrado, com backup do app desabilitado. No iOS, Keychain limitado a este aparelho desbloqueado. No navegador, os tokens ficam na memória da aba.
-- Ao abrir o app, o cliente tenta renovar. Falhas de conexão permitem tentar novamente. O app também renova perto do vencimento ou após um 401 nas chamadas da API. Requisições concorrentes compartilham uma renovação. O servidor mantém somente SHA-256 da credencial de renovação e a substitui atomicamente. Repetir a credencial já consumida retorna 401. Se a resposta da rotação se perder, poderá ser necessário entrar novamente.
-- Sair com conexão apaga a credencial local e revoga a sessão correspondente. O backend verifica a sessão em cada requisição autenticada, incluindo imagens. JWTs anteriores dessa sessão deixam de valer para novos acessos. Sem conexão a saída é local, com aviso. Não há fila de revogação offline. Credenciais copiadas anteriormente podem continuar válidas até expirar. Sessões vencidas são recusadas, mas ainda não há limpeza periódica de registros.
-- Não registre credenciais, corpos de autenticação ou cabeçalhos. HTTP somente em loopback para teste. Este pacote não autoriza a implantação pública.
+Acesso por JWT de 15 minutos. Cada login abre uma sessão independente por até 30 dias, sem estender esse limite na renovação. A API confere a sessão a cada requisição autenticada, inclusive imagens. O aplicativo mantém o JWT em memória e a credencial de renovação no armazenamento seguro separado por endereço da API. O Android desativa backup automático e o iOS restringe a chave ao aparelho. No navegador, a sessão vive apenas na aba.
 
-## Ensaio em um G53 sem substituir o app instalado
+## Renovação idempotente
 
-Use uma pasta nova, banco de ensaio novo e dados fictícios. Confira que as portas estão livres e que não existe aplicativo com o identificador de ensaio em uso. Mantenha o primeiro terminal aberto, na raiz.
+1. O cliente compartilha a renovação entre chamadas concorrentes. Antes de enviar, salva no mesmo registro seguro o token atual, um identificador aleatório de 256 bits e a hora de início. Registros simples da etapa anterior são aceitos.
+2. POST /refresh recebe refresh_token e attempt_id (64 caracteres hexadecimais minúsculos). O servidor localiza a sessão e bloqueia a linha por ID. A troca e o registro do hash consumido são confirmados na mesma transação.
+3. HMAC-SHA-256 com domínio próprio, chave do servidor, sessão, token anterior e tentativa reproduz o sucessor. A expiração do JWT usa o instante original. O servidor não grava os tokens nem a resposta em claro. A migração 005 guarda hashes e horário. Não altere a chave do servidor durante uma tentativa.
+4. O servidor aceita repetições idênticas por menos de 10 segundos após o consumo, só enquanto o sucessor for o atual. Não há nova rotação nem extensão da janela. O aplicativo faz no máximo uma repetição automática por chamada diante de timeout ou falha de transporte. Cada envio espera até 4 segundos. A pausa é de 250 ms. A janela local para iniciar envios é de 8 segundos desde a gravação para reservar margem de rede.
+5. Outro identificador, tentativa antiga após nova rotação ou repetição fora do prazo revogam a sessão antes do HTTP 401. Uma credencial desconhecida não derruba sessões. Clientes antigos sem attempt_id podem trocar o token uma vez, sem tolerância de repetição. Não é possível detectar retroativamente tokens já descartados antes da migração.
+6. Ao reabrir após perda de resposta, o app recupera a tentativa gravada. Se já passaram 8 segundos ou o relógio voltou, limpa a tentativa e exige login em vez de reenviar. Uma falha de conexão sozinha não revoga a sessão no servidor. Se o cliente apagar a credencial sem contato com o servidor, a sessão remota pode continuar até expirar. Uma requisição já em trânsito pode chegar tarde e provocar revogação.
+7. Logout online revoga também pelo token anterior se a resposta da troca se perdeu. Sair offline limpa o aparelho e avisa que não foi possível confirmar a revogação. Uma rotina remove sessões expiradas na inicialização e a cada hora. A exclusão remove o histórico em cascata.
 
-```bash
-COMPOSE_PROJECT_NAME=paensaio011 DB_PORT=55481 API_PORT=35481 bash scripts/dev.sh
-```
+Limites: a cópia integral do pedido permite repetir o mesmo resultado dentro da janela. O identificador não é prova física do aparelho. Nunca registre corpos de autenticação, cabeçalhos, tokens ou o conteúdo do cofre. Use HTTP apenas em loopback. Limites de requisições continuam pendentes para a etapa 2.6.
 
-No segundo terminal, na mesma raiz, com JDK 17 ou 21, Flutter compatível e adb disponível, execute os passos separadamente. Confirme que a API responde antes de instalar.
-
-```bash
-curl -f http://127.0.0.1:35481/healthz
-TEST_API=http://127.0.0.1:35481 python3 tests/sessions.py
-(cd backend && cargo test --locked)
-cd mobile
-flutter pub get
-dart analyze lib test
-flutter test
-adb reverse tcp:35481 tcp:35481
-ORG_GRADLE_PROJECT_paIsolated=true flutter build apk --debug --dart-define=API=http://127.0.0.1:35481
-```
-
-O APK precisa ter sufixo .ensaio. Confira com apkanalyzer, do Android SDK Command-line Tools. Se não estiver disponível, instale a ferramenta antes de prosseguir. O bloco só instala se o identificador estiver correto. Não desinstale a versão anterior.
-
-```bash
-APK=build/app/outputs/flutter-apk/app-debug.apk
-if [ "$(apkanalyzer manifest application-id "$APK")" = br.com.por_agora.ensaio ]; then
-  adb install -r "$APK" && adb shell am start -n br.com.por_agora.ensaio/br.com.por_agora.MainActivity
-else
-  echo "Instalação cancelada. Confira o identificador."
-fi
-```
-
-1. Crie uma conta fictícia e confirme que o feed abre. Não publique dados reais.
-2. Force a parada e abra o app de teste pelos comandos abaixo. O feed deve abrir sem pedir senha.
-3. Espere pelo menos 16 minutos e atualize o feed. A autenticação deve ser renovada automaticamente.
-4. Com a API ligada, toque em Ajustes → Sair. Repita os dois comandos. Deve aparecer a tela de entrada.
-5. Opcionalmente, entre de novo, pare o app e interrompa a API. Abra o app, espere a opção de repetir, reinicie a mesma API com as mesmas portas e escolha Tentar novamente.
-
-```bash
-adb shell am force-stop br.com.por_agora.ensaio
-adb shell am start -n br.com.por_agora.ensaio/br.com.por_agora.MainActivity
-```
-
-Para encerrar, use Ctrl+C no primeiro terminal. A partir da raiz execute:
-
-```bash
-adb reverse --remove tcp:35481
-COMPOSE_PROJECT_NAME=paensaio011 DB_PORT=55481 docker compose stop db
-```
+[Ambiente de ensaio](desenvolvimento.md) · [Operação da beta](operacao-beta.md)

@@ -1,3 +1,5 @@
-# Limites desta etapa
+# Hospedagem
 
-A pasta site contém uma página estática com download indisponível. A pasta deploy contém o Dockerfile da API, com contexto de construção backend. Nenhum serviço externo é necessário no ensaio. A configuração local usa armazenamento em disco. A publicação depende de aprovação posterior, autenticação restrita, proteção contra abuso, revisão de privacidade, assinatura e recuperação dos dados.
+A [página pública](https://poragora.com.br/) e os [APKs assinados](https://github.com/MottchSpiceElm/Por-Agora/releases) são independentes do servidor da API. A pasta site contém uma cópia estática. Compare os links, a versão, o SHA-256 do arquivo e o certificado com a publicação antes de qualquer implantação.
+
+O Dockerfile em deploy usa backend como contexto. Mantenha banco e arquivos locais em rede privada. Publique somente a API sob HTTPS, com origem restrita e acesso local limitado ao conector autorizado. Confira [operação](operacao-beta.md) e [recuperação](recuperacao.md).

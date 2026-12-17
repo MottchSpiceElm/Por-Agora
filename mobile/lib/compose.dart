@@ -6,7 +6,14 @@ class Compose extends StatefulWidget {
   final Api api;
   final VoidCallback done;
   final String? source;
-  const Compose(this.api, this.done, {this.source, super.key});
+  final Future<XFile?> Function()? selectPhoto;
+  const Compose(
+    this.api,
+    this.done, {
+    this.source,
+    this.selectPhoto,
+    super.key,
+  });
   @override
   State<Compose> createState() => _Compose();
 }
@@ -17,51 +24,111 @@ class _Compose extends State<Compose> {
   String caption = '', visibility = 'private';
   double offset = 0;
   bool busy = false;
+  bool picking = false;
+  int? progress;
+  String? failure;
+  String? draft;
+  UploadAttempt? active;
+  static const baseline = !kReleaseMode && bool.fromEnvironment('PFP_BASELINE');
+
+  void edited() {
+    draft = null;
+    failure = null;
+  }
+
   Future<void> pick() async {
-    setState(() => busy = true);
+    if (busy) return;
+    setState(() {
+      busy = true;
+      picking = true;
+    });
     try {
-      final x = await ImagePicker().pickImage(
-        source: ImageSource.gallery,
-        maxWidth: 1280,
-        maxHeight: 1280,
-        imageQuality: 92,
-        requestFullMetadata: false,
-      );
+      final x =
+          await (widget.selectPhoto?.call() ??
+              ImagePicker().pickImage(
+                source: ImageSource.gallery,
+                maxWidth: baseline ? 1280 : 1024,
+                maxHeight: baseline ? 1280 : 1024,
+                imageQuality: baseline ? 92 : 82,
+                requestFullMetadata: false,
+              ));
       if (x == null) return;
       if (await x.length() > 8 * 1024 * 1024)
         throw 'Selecione uma foto menor que 8 MB.';
       final bytes = await x.readAsBytes();
       if (mounted)
         setState(() {
+          edited();
           file = x;
           previewBytes = bytes;
           offset = 0;
         });
     } catch (e) {
-      notice(context, e is String ? e : 'Não consegui abrir a galeria.');
+      if (mounted)
+        notice(context, e is String ? e : 'Não consegui abrir a galeria.');
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (mounted)
+        setState(() {
+          busy = false;
+          picking = false;
+        });
     }
   }
 
   Future<void> publish() async {
-    setState(() => busy = true);
+    if (busy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      busy = true;
+      failure = null;
+      progress = file == null ? null : 0;
+    });
+    final body = <String, dynamic>{
+      'caption': caption.trim(),
+      'visibility': visibility,
+      'offset': offset,
+    };
     try {
-      await widget.api.call(
-        widget.source == null ? '/swaps' : '/swaps/${widget.source}/reuse',
-        body: {
-          'caption': caption.trim(),
-          'visibility': visibility,
-          'offset': offset,
-        },
-        photo: file,
-      );
+      if (widget.source == null) {
+        late final UploadAttempt attempt;
+        attempt = UploadAttempt(draft ??= newUploadKey(), (value) {
+          if (mounted && active == attempt) setState(() => progress = value);
+        });
+        active = attempt;
+        await widget.api.upload(file!, body, attempt);
+        if (mounted &&
+            !kReleaseMode &&
+            const bool.fromEnvironment('PFP_METRICS') &&
+            attempt.measurement != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 15),
+              content: Text(
+                '${previewBytes!.length} bytes · ${attempt.measurement}',
+              ),
+            ),
+          );
+        }
+      } else {
+        await widget.api.call('/swaps/${widget.source}/reuse', body: body);
+      }
       clearPhotos();
       if (mounted) widget.done();
     } catch (e) {
-      notice(context, e);
+      if (mounted) {
+        failure = e is String
+            ? e
+            : e is TimeoutException
+            ? 'A confirmação demorou demais. Confira seu perfil antes de reenviar.'
+            : 'Envio sem confirmação. Confira a conexão e tente de novo.';
+      }
     } finally {
-      if (mounted) setState(() => busy = false);
+      active = null;
+      if (mounted)
+        setState(() {
+          busy = false;
+          progress = null;
+        });
     }
   }
 
@@ -126,7 +193,12 @@ class _Compose extends State<Compose> {
             min: -1,
             max: 1,
             value: offset,
-            onChanged: busy ? null : (v) => setState(() => offset = v),
+            onChanged: busy
+                ? null
+                : (v) => setState(() {
+                    edited();
+                    offset = v;
+                  }),
           ),
         ],
       ],
@@ -136,7 +208,10 @@ class _Compose extends State<Compose> {
         maxLength: 280,
         maxLines: 2,
         decoration: const InputDecoration(labelText: 'Legenda opcional'),
-        onChanged: (v) => setState(() => caption = v),
+        onChanged: (v) => setState(() {
+          edited();
+          caption = v;
+        }),
       ),
       if (caption.runes.length > 280)
         const Text('Reduza a legenda para até 280 caracteres Unicode.'),
@@ -147,16 +222,51 @@ class _Compose extends State<Compose> {
           for (final e in labels.entries)
             DropdownMenuItem(value: e.key, child: Text(e.value)),
         ],
-        onChanged: busy ? null : (v) => setState(() => visibility = v!),
+        onChanged: busy
+            ? null
+            : (v) => setState(() {
+                edited();
+                visibility = v!;
+              }),
       ),
+      if (busy) ...[
+        const SizedBox(height: 12),
+        if (!(MediaQuery.disableAnimationsOf(context) &&
+            (progress == null || progress == 100)))
+          LinearProgressIndicator(
+            value: progress == null || progress == 100 ? null : progress! / 100,
+            semanticsLabel: picking ? 'Preparando imagem' : 'Enviando troca',
+          ),
+        const SizedBox(height: 12),
+      ],
+      if (failure != null)
+        Semantics(
+          liveRegion: true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              failure!,
+              style: TextStyle(color: Theme.of(context).colorScheme.error),
+            ),
+          ),
+        ),
       FilledButton(
+        style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
         onPressed:
             busy ||
                 caption.runes.length > 280 ||
                 (file == null && widget.source == null)
             ? null
             : publish,
-        child: Text(busy ? 'Aguarde…' : 'Confirmar troca'),
+        child: Text(
+          !busy
+              ? (failure == null ? 'Confirmar troca' : 'Tentar de novo')
+              : picking
+              ? 'Preparando foto…'
+              : progress == null || progress == 100
+              ? 'Aguardando confirmação…'
+              : 'Enviando · $progress%',
+        ),
       ),
     ],
   );

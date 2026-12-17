@@ -1,6 +1,7 @@
 use super::*;
 use image::{imageops::FilterType, DynamicImage, ImageDecoder, ImageFormat, ImageReader, Limits};
-use std::io::Cursor;
+use sha2::{Digest, Sha256};
+use std::{io::Cursor, time::Instant};
 
 #[derive(Deserialize)]
 pub(super) struct Details {
@@ -61,19 +62,53 @@ fn process(bytes: &[u8], offset: f64) -> image::ImageResult<[Vec<u8>; 2]> {
     };
     Ok([encode(640)?, encode(256)?])
 }
-fn key(owner: Uuid, asset: Uuid, name: &str) -> Key {
+pub fn key(owner: Uuid, asset: Uuid, name: &str) -> Key {
     format!("pfps/{owner}/{asset}/{name}.webp").into()
 }
 const NAMES: [&str; 2] = ["feed", "thumb"];
-pub async fn upload(State(a): State<App>, Me(me): Me, mut m: Multipart) -> Result<Json<Value>> {
+// Clients retain a random nonce for one confirmed draft. A different payload
+// or owner must never resolve to the same swap, even with a reused nonce.
+fn upload_id(owner: Uuid, nonce: Option<&str>, d: &Details, photo: &[u8]) -> Result<Uuid> {
+    let Some(n) = nonce else {
+        return Ok(Uuid::new_v4());
+    };
+    if n.len() != 32 || !n.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(BAD);
+    }
+    let mut hash = Sha256::new();
+    hash.update(b"pfp-retry-v1");
+    hash.update(owner.as_bytes());
+    hash.update(n);
+    hash.update(d.offset.to_bits().to_be_bytes());
+    hash.update((d.visibility.len() as u32).to_be_bytes());
+    hash.update(d.visibility.as_bytes());
+    hash.update((d.caption.len() as u32).to_be_bytes());
+    hash.update(d.caption.as_bytes());
+    hash.update(photo);
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&hash.finalize()[..16]);
+    bytes[6] = (bytes[6] & 15) | 0x80;
+    bytes[8] = (bytes[8] & 63) | 0x80;
+    Ok(Uuid::from_bytes(bytes))
+}
+
+pub async fn upload(
+    State(a): State<App>,
+    Me(me): Me,
+    headers: axum::http::HeaderMap,
+    mut m: Multipart,
+) -> Result<impl IntoResponse> {
+    a.limits.account(limits::Action::Upload, me)?;
+    let started = Instant::now();
     let permit = a.slots.clone().acquire_owned().await.map_err(internal)?;
+    let reading = Instant::now();
     let (mut file, mut details) = (None, None);
     while let Some(field) = m.next_field().await.map_err(|_| BAD)? {
         match field.name() {
             Some("photo") if file.is_none() => {
                 let bytes = field.bytes().await.map_err(|_| BAD)?;
                 if bytes.len() > 8 * 1024 * 1024 {
-                    return Err(Error(StatusCode::PAYLOAD_TOO_LARGE));
+                    return Err(Error::Http(StatusCode::PAYLOAD_TOO_LARGE));
                 }
                 file = Some(bytes)
             }
@@ -86,9 +121,15 @@ pub async fn upload(State(a): State<App>, Me(me): Me, mut m: Multipart) -> Resul
             _ => return Err(BAD),
         }
     }
+    let processing = Instant::now();
     let d = details.ok_or(BAD)?;
     d.validate()?;
     let bytes = file.ok_or(BAD)?;
+    let nonce = headers
+        .get("idempotency-key")
+        .map(|h| h.to_str().map_err(|_| BAD))
+        .transpose()?;
+    let id = upload_id(me, nonce, &d, &bytes)?;
     let variants = tokio::task::spawn_blocking(move || {
         let _guard = permit;
         process(&bytes, d.offset)
@@ -96,14 +137,17 @@ pub async fn upload(State(a): State<App>, Me(me): Me, mut m: Multipart) -> Resul
     .await
     .map_err(|_| BAD)?
     .map_err(|_| BAD)?;
-    let id = Uuid::new_v4();
-    for (name, b) in NAMES.into_iter().zip(variants) {
-        a.store
-            .put(&key(me, id, name), b.into())
-            .await
-            .map_err(internal)?;
-    }
-    publish(&a, me, id, None, d).await
+    let saving = Instant::now();
+    let result = publish(&a, me, id, None, d, Some(variants)).await?;
+    let ms = |duration: std::time::Duration| duration.as_secs_f64() * 1000.;
+    let timing = format!(
+        "queue;dur={:.2}, receive;dur={:.2}, image;dur={:.2}, save;dur={:.2}",
+        ms(reading - started),
+        ms(processing - reading),
+        ms(saving - processing),
+        ms(saving.elapsed())
+    );
+    Ok(([("server-timing", timing)], result))
 }
 pub async fn reuse(
     State(a): State<App>,
@@ -111,8 +155,9 @@ pub async fn reuse(
     Path(source): Path<Uuid>,
     Json(d): Json<Details>,
 ) -> Result<Json<Value>> {
+    a.limits.account(limits::Action::Upload, me)?;
     d.validate()?;
-    publish(&a, me, Uuid::new_v4(), Some(source), d).await
+    publish(&a, me, Uuid::new_v4(), Some(source), d, None).await
 }
 async fn publish(
     a: &App,
@@ -120,12 +165,35 @@ async fn publish(
     id: Uuid,
     source: Option<Uuid>,
     d: Details,
+    variants: Option<[Vec<u8>; 2]>,
 ) -> Result<Json<Value>> {
     let mut tx = a.db.begin().await?;
-    sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+    sqlx::query("SELECT id FROM users WHERE id=$1 AND is_active FOR UPDATE")
         .bind(me)
         .fetch_one(&mut *tx)
         .await?;
+    // The owner row lock serializes concurrent retries before writing storage.
+    if variants.is_some()
+        && id.get_version_num() == 8
+        && sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS(SELECT FROM pfp_swaps WHERE owner=$1 AND id=$2)",
+        )
+        .bind(me)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?
+    {
+        tx.commit().await?;
+        return Ok(Json(json!({"id":id})));
+    }
+    if let Some(variants) = variants {
+        for (name, b) in NAMES.into_iter().zip(variants) {
+            a.store
+                .put(&key(me, id, name), b.into())
+                .await
+                .map_err(internal)?;
+        }
+    }
     let asset: Uuid = if let Some(s) = source {
         sqlx::query_scalar("SELECT asset FROM pfp_swaps WHERE owner=$1 AND id=$2")
             .bind(me)
@@ -147,7 +215,7 @@ async fn publish(
 }
 pub async fn remove(State(a): State<App>, Me(me): Me, Path(id): Path<Uuid>) -> Result<StatusCode> {
     let mut tx = a.db.begin().await?;
-    sqlx::query("SELECT id FROM users WHERE id=$1 FOR UPDATE")
+    sqlx::query("SELECT id FROM users WHERE id=$1 AND is_active FOR UPDATE")
         .bind(me)
         .fetch_one(&mut *tx)
         .await?;
@@ -168,8 +236,8 @@ pub async fn remove(State(a): State<App>, Me(me): Me, Path(id): Path<Uuid>) -> R
     tx.commit().await?;
     if orphan {
         for n in NAMES {
-            if let Err(e) = a.store.delete(&key(me, asset, n)).await {
-                eprintln!("limpeza {asset}: {e}")
+            if a.store.delete(&key(me, asset, n)).await.is_err() {
+                eprintln!("Falha na limpeza de mídia")
             }
         }
     }

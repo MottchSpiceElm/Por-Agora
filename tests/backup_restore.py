@@ -18,9 +18,17 @@ def seed(db, storage):
     user, friend, blocked, stranger, first, second, reused = [uuid4() for _ in range(7)]
     # Nenhuma credencial de login funcional.
     db.sql(f"""
-        INSERT INTO users VALUES ('{user}','nuvem','invalido'),
+        INSERT INTO users(id,handle,password_hash) VALUES ('{user}','nuvem','invalido'),
           ('{friend}','vento','invalido'),('{blocked}','sol','invalido'),
           ('{stranger}','lua','invalido');
+        INSERT INTO legal_documents(version,body)
+          SELECT encode(sha256(convert_to(t,'UTF8')),'hex'),t
+          FROM (VALUES ('aviso fictício'),('termos fictícios')) AS docs(t);
+        INSERT INTO registration_consents(user_id,adult_confirmed,privacy_accepted,
+              terms_accepted,privacy_version,terms_version)
+          SELECT '{user}',true,true,true,p.version,t.version
+          FROM legal_documents p,legal_documents t
+          WHERE p.body='aviso fictício' AND t.body='termos fictícios';
         INSERT INTO friendships(requester,recipient,accepted) VALUES
           ('{friend}','{user}',true),('{user}','{stranger}',false);
         INSERT INTO follows VALUES ('{stranger}','{user}');
@@ -98,6 +106,8 @@ def exercise(cid, root):
         rejects('Destino ocupado', lambda: restore(target, bundle, anchor, storage))
         attempt()
         permissions(target)
+        require(target.sql('SELECT count(*) FROM registration_consents') == '1',
+                'Aceite ausente após restauração')
         require(target.fingerprint() == original, 'Conteúdo restaurado incorreto')
         rejects('Banco ocupado', lambda: restore(target, bundle, anchor, root / 'other'))
         print('OK: 4 contas, 2 vínculos de amizade (1 pendente), 1 seguidor, 1 bloqueio, 1 sessão.')

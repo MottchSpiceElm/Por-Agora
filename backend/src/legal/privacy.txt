@@ -1,0 +1,32 @@
+Aviso de Privacidade
+RASCUNHO — Beta Fechada para Revisão Jurídica
+
+Quem cuida dos dados
+O controlador desta beta é a pessoa física titular de poragora.com.br. A consulta WHOIS do Registro.br permite consultar informações públicas da titularidade conforme as regras do registro. Não exibimos o CPF do titular no aplicativo. A identificação completa do controlador está em revisão. O canal para titulares é privacidade@poragora.com.br.
+
+Por que usamos seus dados
+Usamos seu nome de usuário, fotos de perfil, legendas, datas, escolhas de visibilidade, amizades, pedidos, contas seguidas e bloqueios para mostrar suas trocas de PFP, montar o feed e guardar memórias. Não é preciso mostrar o rosto.
+
+Para proteger o acesso, guardamos uma representação protegida da senha e resumos criptográficos de convites e credenciais de renovação. No cadastro, registramos sua declaração de 18 anos ou mais, o aceite dos dois documentos, as versões e o horário do servidor. Não pedimos CPF, data de nascimento, telefone ou endereço. Não guardamos IP no registro de aceite.
+
+Quem pode ver
+Público permite acesso a outras contas autenticadas. Amigos limita a troca às amizades aceitas. Só eu restringe o acesso a você. Bloqueios prevalecem. Ao criar a conta, seu @ aparece por padrão na busca de outras pessoas da beta, inclusive por parte do nome. Você pode desligar “Aparecer na busca por @” em Ajustes a qualquer momento. Isso também oculta seu nome na busca exata. Quem já sabe seu @ ainda pode usá-lo em Relações, respeitados os bloqueios. Essa escolha não altera quem pode ver suas publicações ou abrir seu perfil por outros caminhos permitidos. Pessoas com acesso podem salvar o que veem.
+
+Onde ficam as fotos e os dados
+Neste ensaio, a API, o banco e as imagens ficam no computador usado para o teste. O servidor processa a imagem enviada, remove metadados e guarda versões redimensionadas. O conteúdo visível da foto continua nela. Não há garantia de criptografia de ponta a ponta. O servidor precisa ler os dados para processá-los. Use somente conteúdo fictício no ensaio local.
+
+Conexão
+Quando a beta externa estiver ativa, o tráfego HTTPS passará pela Cloudflare, que poderá tratar o endereço IP e dados de conexão. A API usa o IP para limitar tentativas e mantém contadores temporários em memória.
+
+Seus dados no aplicativo
+Em Ajustes você pode exportar um ZIP sem senha, inclusive com itens privados, e excluir a conta com sua senha. Guardamos um código protegido derivado do identificador da conta para respeitar a exclusão durante restaurações. A limpeza dos arquivos pode exigir novas tentativas.
+
+Cópias de segurança
+O procedimento da beta prevê cifrar o banco e as imagens em fluxo com age e guardar as cópias em mídia externa separada. Cópias anteriores podem conter dados já apagados e permanecem cifradas até a rotação e o descarte. Na restauração, reaplicamos o registro atualizado de exclusões para impedir a reativação de contas excluídas. Sem confirmação de que esse registro está atualizado, o serviço deve continuar desligado. A cópia externa e a recuperação precisam ser conferidas antes da abertura. A periodicidade e os prazos de retenção estão em revisão.
+
+Privacidade e direitos
+Para solicitar acesso, correção, exportação ou exclusão de dados, escreva para privacidade@poragora.com.br. Informe seu @ e o que deseja solicitar. Podemos pedir uma confirmação de titularidade. Nunca envie senha, códigos de convite ou credenciais de sessão.
+
+Denúncia e moderação
+Para denunciar assédio, fraude, conteúdo ilegal ou violação da privacidade de terceiros, escreva para denuncia@poragora.com.br. Informe o @ envolvido, data e hora aproximadas com fuso, qual publicação e uma descrição breve. Não encaminhe material ilegal, imagens íntimas nem dados desnecessários de terceiros. Se houver risco imediato, procure o serviço de emergência local.
+A equipe responsável usará seu e-mail e o relato para localizar o caso, analisar o contexto e responder. Poderá pedir esclarecimentos, remover uma publicação ou desativar a conta envolvida. O acesso ao relato será limitado a quem precisar analisá-lo, ressalvadas obrigações legais. Para pedir revisão, responda ao mesmo e-mail com as informações relevantes.

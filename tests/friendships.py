@@ -2,6 +2,7 @@
 import io
 import json
 import os
+from invite_lab import invited
 import re
 import secrets
 from urllib.error import HTTPError
@@ -38,7 +39,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 prefix = 'amiz' + secrets.token_hex(4)
 names = [prefix + str(i) for i in range(13)]
-tokens = [call('/register', body={'handle': h, 'password': secrets.token_hex(18)})['token']
+tokens = [call('/register', body=invited({'handle': h, 'password': secrets.token_hex(18)}))['token']
           for h in names]
 
 
@@ -103,11 +104,3 @@ with ThreadPoolExecutor(2) as pool:
     assert sum(pool.map(race, [(0, 3, 'accept'), (3, 0, 'cancel')])) == 1
 assert not page(3, 'sent')['items']
 print('OK - pedidos, paginação, isolamento, bloqueio e concorrência')
-if os.getenv('G53') == '1':
-    handle = prefix + 'teste'
-    password = secrets.token_hex(8)
-    call('/register', body={'handle': handle, 'password': password})
-    for t in tokens[:2]:
-        call('/relations/' + handle + '/request', t, {}, 204)
-    print('Login fictício de ensaio', handle, password)
-    print('Destinatário para testar cancelamento', names[12])

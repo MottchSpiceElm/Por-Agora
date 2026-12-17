@@ -1,28 +1,34 @@
-# Desenvolvimento
+# Ensaio local em Android
 
-Use Rust 1.93 ou posterior, PostgreSQL 17 via Docker Compose, Flutter estável compatível com pubspec.yaml, JDK 17 ou 21, SDK Android, OpenSSL e Bash. Para iOS use macOS, Xcode e CocoaPods. O projeto Android utiliza Kotlin integrado. A distribuição está bloqueada.
+Use uma cópia nova, sem dados, arquivos de ambiente ou chaves anteriores. Prepare Docker Compose, Bash, OpenSSL, flock, Rust 1.93 ou posterior, Python 3, JDK 17 ou 21, Flutter estável, SDK Android e ADB. Para iOS use macOS, Xcode e CocoaPods. Escolha duas portas locais livres e distintas. Confirme que o contexto Docker é local. A inicialização do registro é exclusiva de um banco vazio. Nunca a repita em reinícios ou restaurações. No primeiro terminal Fish, na raiz, execute o bloco abaixo.
 
-Em instalação nova execute bash scripts/dev.sh. Ele gera arquivos aleatórios de acesso em .secrets com permissões restritas, inicia o banco em 127.0.0.1:54329 e a API em 127.0.0.1:3000. O SQLx aplica as migrações. Use Ctrl+C para parar a API. O comando docker compose stop db preserva o volume.
-
-Para celular Android via USB, use adb reverse tcp:3000 tcp:3000 e, dentro de mobile, flutter run --dart-define=API=http://127.0.0.1:3000. O emulador Android usa 10.0.2.2 por padrão.
-
-## Teste descartável
-
-Crie uma segunda extração limpa do ZIP em pasta separada, sem dados ou segredos. Use um identificador Compose novo e mantenha a API no primeiro terminal.
-
-```bash
-COMPOSE_PROJECT_NAME=poragoraensaio DB_PORT=55473 API_PORT=35473 bash scripts/dev.sh
+```fish
+set -gx COMPOSE_PROJECT_NAME paensaio(random)(random)
+echo "$COMPOSE_PROJECT_NAME"
+read -P 'Porta local do banco: ' DB_PORT
+read -P 'Porta local da API: ' API_PORT
+if string match -qr '^[1-9][0-9]{0,4}$' -- "$DB_PORT"; and string match -qr '^[1-9][0-9]{0,4}$' -- "$API_PORT"; and test "$API_PORT" != "$DB_PORT"; and test "$DB_PORT" -le 65535; and test "$API_PORT" -le 65535
+    set -gx DB_PORT "$DB_PORT"
+    set -gx API_PORT "$API_PORT"
+    bash scripts/dev.sh --init-ledger
+    and bash scripts/dev.sh
+end
 ```
 
-No segundo terminal, na mesma pasta, execute os testes. O teste de integração cria contas fictícias. Não execute no banco que deseja preservar.
+Confirme que o banco pertence ao projeto recém-criado. O SQLx migra o banco no início. Mantenha a API local. No segundo terminal, na mesma raiz, conecte apenas um aparelho de testes com depuração USB autorizada.
 
-```bash
-curl -f http://127.0.0.1:35473/healthz
-python3 -m venv .venv
-.venv/bin/pip install Pillow
-TEST_API=http://127.0.0.1:35473 .venv/bin/python tests/smoke.py
-(cd backend && cargo test --locked)
-(cd mobile && flutter pub get && dart analyze lib test && flutter test)
+```fish
+read -P 'Repita a porta da API: ' API_PORT
+curl -fsS "http://127.0.0.1:$API_PORT/healthz"
+and adb reverse "tcp:$API_PORT" "tcp:$API_PORT"
+and cd mobile
+and flutter pub get
+and env ORG_GRADLE_PROJECT_paIsolated=true flutter run --debug --dart-define=API=http://127.0.0.1:$API_PORT
 ```
 
-Após parar a API, use COMPOSE_PROJECT_NAME=poragoraensaio DB_PORT=55473 docker compose stop db. Não reutilize essa pasta na migração.
+O sufixo Android de ensaio separa os dados do aplicativo. Use contas fictícias. Ao encerrar o Flutter, remova o redirecionamento com `adb reverse --remove "tcp:$API_PORT"`. No primeiro terminal, encerre a API com Ctrl+C e execute `env DB_PORT="$DB_PORT" docker compose stop db`. O volume fica preservado. Guarde o nome do projeto para repetir o ensaio.
+
+
+## Reinício e acesso
+
+Na mesma cópia, reponha as três variáveis do ensaio e execute somente `bash scripts/dev.sh`. Confira o estado em outro terminal na raiz com as mesmas variáveis exportadas e `python3 scripts/convites.py status`. O cadastro começa fechado. Para uma conta fictícia, use o [procedimento de convite](operacao-beta.md#janela-de-convite) exclusivamente no projeto descartável. Feche a janela e confira o estado ao terminar. Não use credenciais da beta.

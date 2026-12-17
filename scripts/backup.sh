@@ -7,6 +7,7 @@ exec </dev/null
 cd "$(dirname "$0")/.."
 root=$PWD
 src=$(realpath "${1:?Informe o diretório da instalação a preservar}")
+[[ ! -e "$src/.secrets/ledger" ]] || { echo "Use scripts/recovery.py para a nova instalação."; exit 1; }
 mode=${2:---check}
 [[ $mode == --check || $mode == --rotate ]] || exit 2
 [[ -d "$src/backend/storage" && -f "$src/compose.yaml" ]] || { echo "Faltam armazenamento local ou Compose."; exit 1; }

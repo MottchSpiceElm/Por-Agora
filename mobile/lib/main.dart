@@ -4,8 +4,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'api.dart';
+import 'save_web.dart' if (dart.library.io) 'save_zip.dart';
+part 'account.dart';
+part 'search_visibility.dart';
 part 'compose.dart';
+part 'legal.dart';
 part 'timeline.dart';
+part 'timeline_states.dart';
 part 'profile_actions.dart';
 part 'search.dart';
 part 'friendships.dart';
@@ -61,7 +66,8 @@ void clearPhotos() {
 }
 
 class Login extends StatefulWidget {
-  const Login({super.key});
+  final Future<LegalNotice> Function()? loadNotice;
+  const Login({super.key, this.loadNotice});
   @override
   State<Login> createState() => _Login();
 }
@@ -91,17 +97,68 @@ class _Login extends State<Login> {
     if (mounted) setState(() => restoring = false);
   }
 
-  String handle = '', password = '';
+  String handle = '', password = '', invite = '';
+  LegalNotice? documents;
+  bool adult = false, agreed = false, loading = false;
+  int generation = 0;
+  bool get allowed =>
+      !busy && (!register || (adult && agreed && documents != null));
+
+  void toggle() {
+    generation++;
+    setState(() {
+      register = !register;
+      invite = '';
+      documents = null;
+      loading = adult = agreed = false;
+    });
+    if (register) loadDocuments();
+  }
+
+  Future<void> loadDocuments() async {
+    final turn = ++generation;
+    setState(() {
+      loading = true;
+      documents = null;
+      adult = agreed = false;
+    });
+    final api = Api();
+    try {
+      final result = await (widget.loadNotice?.call() ?? api.legalNotice());
+      if (mounted && turn == generation) setState(() => documents = result);
+    } catch (_) {
+      // O formulário continua bloqueado até uma nova leitura bem-sucedida.
+    } finally {
+      api.client.close();
+      if (mounted && turn == generation) setState(() => loading = false);
+    }
+  }
+
   Future<void> submit() async {
+    if (!allowed) return;
     setState(() => busy = true);
     final api = Api();
     try {
-      await api.authenticate(register, handle, password);
+      await api.authenticate(
+        register,
+        handle,
+        password,
+        invite: invite,
+        documents: documents,
+        adultConfirmed: adult,
+        accepted: agreed,
+      );
       if (mounted)
         Navigator.pushReplacement(
           context,
           MaterialPageRoute(builder: (_) => Home(api)),
         );
+    } on ReviewRequired {
+      api.client.close();
+      if (mounted) {
+        notice(context, 'Confira os documentos vigentes e confirme novamente.');
+        await loadDocuments();
+      }
     } catch (e) {
       api.client.close();
       notice(context, e);
@@ -165,15 +222,37 @@ class _Login extends State<Login> {
                         helperText: 'Use pelo menos 8 caracteres',
                       ),
                     ),
+                    if (register) ...[
+                      const SizedBox(height: 12),
+                      TextField(
+                        enabled: !busy,
+                        autocorrect: false,
+                        enableSuggestions: false,
+                        obscureText: true,
+                        onChanged: (v) => invite = v,
+                        decoration: const InputDecoration(
+                          labelText: 'Código de convite',
+                          helperText: 'Beta por convite · uso único',
+                        ),
+                      ),
+                      ConsentFields(
+                        docs: documents,
+                        adult: adult,
+                        agreed: agreed,
+                        busy: busy,
+                        loading: loading,
+                        retry: loadDocuments,
+                        onAdult: (v) => setState(() => adult = v),
+                        onAgree: (v) => setState(() => agreed = v),
+                      ),
+                    ],
                     const SizedBox(height: 20),
                     FilledButton(
-                      onPressed: busy ? null : submit,
+                      onPressed: allowed ? submit : null,
                       child: Text(register ? 'Criar conta' : 'Entrar'),
                     ),
                     TextButton(
-                      onPressed: busy
-                          ? null
-                          : () => setState(() => register = !register),
+                      onPressed: busy ? null : toggle,
                       child: Text(register ? 'Já tenho conta' : 'Criar conta'),
                     ),
                   ],
@@ -249,9 +328,14 @@ class _Home extends State<Home> {
     ),
     body: SafeArea(
       child: switch (tab) {
-        0 => Timeline(api, key: feed),
+        0 => Timeline(api, key: feed, onCompose: () => setState(() => tab = 1)),
         1 => Compose(api, profile),
-        2 => Timeline(api, handle: api.handle, key: ValueKey(version)),
+        2 => Timeline(
+          api,
+          handle: api.handle,
+          key: ValueKey(version),
+          onCompose: () => setState(() => tab = 1),
+        ),
         _ => Settings(api),
       },
     ),
@@ -282,6 +366,7 @@ class Settings extends StatefulWidget {
 }
 
 class _Settings extends State<Settings> {
+  void setBusy(bool value) => setState(() => busy = value);
   String handle = '';
   bool busy = false;
   Future<void> act(String action) async {
@@ -345,6 +430,26 @@ class _Settings extends State<Settings> {
             ),
         ],
       ),
+      const Divider(),
+      const Text(
+        'Seus dados e privacidade',
+        style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+      ),
+      _SearchVisibility(widget.api, enabled: !busy),
+      for (final deleting in [false, true])
+        ListTile(
+          minTileHeight: 56,
+          leading: Icon(
+            deleting ? Icons.delete_outline : Icons.download_outlined,
+          ),
+          title: Text(
+            deleting ? 'Excluir minha conta' : 'Exportar meus dados (ZIP)',
+            style: TextStyle(
+              color: deleting ? const Color(0xffffb4ab) : Colors.white,
+            ),
+          ),
+          onTap: busy ? null : () => accountAction(deleting),
+        ),
       const Divider(),
       TextButton(
         onPressed: busy

@@ -28,6 +28,7 @@ pub(super) async fn users(
     Me(viewer): Me,
     Query(search): Query<Search>,
 ) -> Result<([(&'static str, &'static str); 1], Json<Results>)> {
+    app.limits.account(limits::Action::Search, viewer)?;
     let raw = search.q.trim();
     let prefix = raw.strip_prefix('@').unwrap_or(raw).to_ascii_lowercase();
     if prefix.len() < 2 || !valid(&prefix) {
@@ -47,7 +48,8 @@ pub(super) async fn users(
             ORDER BY s.seq DESC LIMIT 1
         ) AS photo
         FROM users u
-        WHERE u.id<>$1 AND NOT blocked($1,u.id)
+        WHERE u.searchable AND u.is_active
+          AND u.id<>$1 AND NOT blocked($1,u.id)
           AND u.handle COLLATE "C" >= $2 AND u.handle COLLATE "C" < $3
           AND u.handle COLLATE "C" > $4
         ORDER BY u.handle COLLATE "C" LIMIT 11
@@ -69,4 +71,43 @@ pub(super) async fn users(
         [("cache-control", "private, no-store")],
         Json(Results { items, next }),
     ))
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Privacy {
+    searchable: bool,
+}
+
+type PrivacyReply = ([(&'static str, &'static str); 1], Json<Privacy>);
+
+fn preference(searchable: bool) -> PrivacyReply {
+    (
+        [("cache-control", "private, no-store")],
+        Json(Privacy { searchable }),
+    )
+}
+
+pub(super) async fn privacy(State(app): State<App>, Me(id): Me) -> Result<PrivacyReply> {
+    let value =
+        sqlx::query_scalar::<_, bool>("SELECT searchable FROM users WHERE id = $1 AND is_active")
+            .bind(id)
+            .fetch_one(&app.db)
+            .await?;
+    Ok(preference(value))
+}
+
+pub(super) async fn update_privacy(
+    State(app): State<App>,
+    Me(id): Me,
+    Json(input): Json<Privacy>,
+) -> Result<PrivacyReply> {
+    let value = sqlx::query_scalar::<_, bool>(
+        "UPDATE users SET searchable = $2 WHERE id = $1 AND is_active RETURNING searchable",
+    )
+    .bind(id)
+    .bind(input.searchable)
+    .fetch_one(&app.db)
+    .await?;
+    Ok(preference(value))
 }

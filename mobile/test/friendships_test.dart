@@ -43,7 +43,10 @@ void main() {
   for (final action in {'Aceitar': 'accept', 'Recusar': 'decline'}.entries) {
     testWidgets(action.key, (t) async {
       await open(t);
-      expect(api.calls.single, '/friendships/received');
+      expect(
+        api.calls.where((path) => path.startsWith('/friendships/')).single,
+        '/friendships/received',
+      );
       await tap(t, action.key);
       expect(api.calls.last, '/relations/violeta/${action.value}?seq=42');
       expect(find.text('Nenhum pedido recebido.'), findsOneWidget);

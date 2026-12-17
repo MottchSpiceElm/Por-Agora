@@ -20,6 +20,8 @@ Widget photo(
       height: size,
       cacheWidth: width,
       fit: BoxFit.cover,
+      frameBuilder: (_, child, frame, sync) =>
+          frame == null && !sync ? _waitingPhoto(size) : child,
       errorBuilder: (_, __, ___) => SizedBox.square(
         dimension: size,
         child: const Icon(Icons.hide_image_outlined),
@@ -37,7 +39,7 @@ Widget photo(
         );
       return state.connectionState == ConnectionState.done
           ? render()
-          : SizedBox.square(dimension: size);
+          : _waitingPhoto(size);
     },
   );
 }
@@ -51,8 +53,14 @@ String date(RowData r) {
 class Timeline extends StatefulWidget {
   final Api api;
   final String? handle;
-  final VoidCallback? onAccessChanged;
-  const Timeline(this.api, {super.key, this.handle, this.onAccessChanged});
+  final VoidCallback? onAccessChanged, onCompose;
+  const Timeline(
+    this.api, {
+    super.key,
+    this.handle,
+    this.onAccessChanged,
+    this.onCompose,
+  });
   @override
   State<Timeline> createState() => _Timeline();
 }
@@ -64,6 +72,7 @@ class _Timeline extends State<Timeline> {
   bool get other => profile && widget.handle != api.handle;
   RowData? relation;
   bool acting = false;
+  String? failure;
   void markActing(bool value) => setState(() => acting = value);
   Api get api => widget.api;
   bool get profile => widget.handle != null;
@@ -77,6 +86,7 @@ class _Timeline extends State<Timeline> {
     final n = ++generation;
     setState(() {
       busy = true;
+      failure = null;
       if (reset) {
         relation = null;
         rows.clear();
@@ -102,7 +112,12 @@ class _Timeline extends State<Timeline> {
           more = result.length == 10;
         });
     } catch (e) {
-      notice(context, e);
+      if (mounted && n == generation)
+        setState(
+          () => failure = e is String
+              ? e
+              : 'Verifique sua conexão e tente novamente.',
+        );
     } finally {
       if (mounted && n == generation) setState(() => busy = false);
     }
@@ -229,7 +244,7 @@ class _Timeline extends State<Timeline> {
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (c, b) {
-              final size = math.min(310.0, b.maxWidth * .73);
+              final size = _photoSize(b.maxWidth);
               return Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
@@ -292,19 +307,50 @@ class _Timeline extends State<Timeline> {
               final i = index - (other ? 1 : 0);
               if (other && relation == null) return const SizedBox.shrink();
               if (i < rows.length) return item(rows[i], i);
-              return Padding(
-                padding: const EdgeInsets.all(28),
-                child: Center(
-                  child: busy
-                      ? const CircularProgressIndicator()
-                      : more
-                      ? TextButton(
-                          onPressed: () => load(),
-                          child: const Text('Carregar mais'),
-                        )
-                      : Text(
-                          rows.isEmpty ? 'Nenhuma troca visível por aqui.' : '',
-                        ),
+              if (busy) return _TimelineSkeleton(profile);
+              if (failure != null)
+                return _TimelineMessage(
+                  'Não foi possível carregar as trocas.',
+                  failure!,
+                  Icons.cloud_off_outlined,
+                  action: 'Tentar novamente',
+                  onTap: () => load(),
+                );
+              if (rows.isEmpty) {
+                if (other)
+                  return const _TimelineMessage(
+                    'Nenhuma troca visível por aqui.',
+                    'As fotos compartilhadas com você aparecem aqui.',
+                    Icons.photo_outlined,
+                  );
+                if (friends && !profile)
+                  return _TimelineMessage(
+                    'Ainda não há trocas de amigos.',
+                    'Quando seus amigos compartilharem uma foto com você, ela aparecerá aqui.',
+                    Icons.people_outline,
+                    action: 'Ver Descobrir',
+                    onTap: () {
+                      friends = false;
+                      load(reset: true);
+                    },
+                  );
+                return _TimelineMessage(
+                  profile
+                      ? 'Suas memórias começam aqui.'
+                      : 'Ainda não há trocas por aqui.',
+                  profile
+                      ? 'Sua primeira foto de perfil vai aparecer aqui.'
+                      : 'Troque sua PFP ou convide um amigo.',
+                  Icons.add_photo_alternate_outlined,
+                  action: 'Trocar PFP',
+                  onTap: widget.onCompose,
+                );
+              }
+              if (!more) return const SizedBox.shrink();
+              return Center(
+                child: TextButton(
+                  onPressed: () => load(),
+                  child: const Text('Carregar mais'),
                 ),
               );
             },

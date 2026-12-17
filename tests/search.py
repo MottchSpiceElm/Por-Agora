@@ -2,6 +2,7 @@
 import io
 import json
 import os
+from invite_lab import invited
 import re
 import secrets
 from urllib.error import HTTPError
@@ -38,7 +39,7 @@ def call(path, token=None, body=None, status=200):
 prefix = 'busca' + secrets.token_hex(4)
 names = [prefix + '_%02d' % i for i in range(13)]
 other = prefix + 'x00'
-tokens = {h: call('/register', body={'handle': h, 'password': secrets.token_hex(18)})['token']
+tokens = {h: call('/register', body=invited({'handle': h, 'password': secrets.token_hex(18)}))['token']
           for h in names + [other]}
 me, target = names[0:2]
 x, y = tokens[me], tokens[target]
@@ -62,6 +63,22 @@ search(prefix, None, 401)
 for bad in ['', '@', 'a', '@@foo', 'ab%', 'a b', 'a'*25]:
     search(bad, status=400)
 search(prefix, after='xyz', status=400)
+def visibility(token, enabled):
+    req = Request(base + '/account/privacy', json.dumps({'searchable': enabled}).encode(),
+                  {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'},
+                  method='PATCH')
+    with urlopen(req, timeout=10) as response:
+        assert json.load(response) == {'searchable': enabled}
+    assert call('/account/privacy', token) == {'searchable': enabled}
+
+
+assert call('/account/privacy', y) == {'searchable': True}
+assert search('@' + target)['items'][0]['handle'] == target
+visibility(y, False)
+assert not search(target)['items']
+assert target not in [row['handle'] for row in search(prefix)['items']]
+assert search(other)['items'][0]['handle'] == other
+visibility(y, True)
 page = search('  @' + prefix.upper() + '_ ')
 assert len(page['items']) == 10 and page['next'] == names[10]
 tail = search(prefix + '_', after=page['next'])
@@ -73,13 +90,17 @@ pub = upload('public')
 friends = upload('friends')
 private = upload('private')
 assert search(target)['items'][0]['photo'] == pub
+visibility(y, False)
 call('/relations/' + target + '/request', x, {}, 204)
-assert search(target)['items'][0]['photo'] == pub
-call('/relations/' + me + '/accept', y, {}, 204)
+assert not search(target)['items']
+seq = call('/friendships/received', y)['items'][0]['seq']
+call('/relations/' + me + f'/accept?seq={seq}', y, {}, 204)
+assert not search('@' + target)['items']
+assert call('/account/privacy', y) == {'searchable': False}
+visibility(y, True)
 assert search(target)['items'][0]['photo'] == friends
 call('/media/' + private + '/thumb', x, status=404)
 call('/relations/' + me + '/block', y, {}, 204)
 assert not search(target)['items'] and not search(me, y)['items']
 call('/media/' + pub + '/thumb', x, status=404)
 print('OK: prefixo, @, cursor, limites, visibilidade e bloqueio bilateral')
-print('Prefixo de ensaio para o celular:', prefix)

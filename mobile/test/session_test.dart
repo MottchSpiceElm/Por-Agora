@@ -26,13 +26,32 @@ http.Response grant(int n) => http.Response(
 );
 
 void main() {
+  test('429 na primeira renovação conserva a sessão sem repetir', () async {
+    final vault = Memory()..value = 'renew1';
+    int count = 0;
+    final api = Api(
+      store: vault,
+      httpClient: MockClient((req) async {
+        count++;
+        return http.Response('', 429, headers: {'retry-after': '27'});
+      }),
+    );
+    await expectLater(api.restore(), throwsA(contains('27 s')));
+    expect(vault.value, 'renew1');
+    expect(count, 1);
+  });
+
   test('Reabre com a credencial rotacionada e encerra a sessão', () async {
     final vault = Memory();
     final client = MockClient((req) async {
       if (req.url.path == '/login') return grant(1);
       expect(req.headers.containsKey('Authorization'), isFalse);
       if (req.url.path == '/refresh') {
-        expect(jsonDecode(req.body), {'refresh_token': 'renew1'});
+        expect(jsonDecode(req.body)['refresh_token'], 'renew1');
+        expect(
+          jsonDecode(req.body)['attempt_id'],
+          matches(RegExp(r'^[0-9a-f]{64}$')),
+        );
         return grant(2);
       }
       expect(req.url.path, '/logout');
@@ -81,7 +100,7 @@ void main() {
       }),
     );
     await expectLater(api.restore(), throwsA(isA<http.ClientException>()));
-    expect(vault.value, 'renew1');
+    expect(jsonDecode(vault.value!)['refresh_token'], 'renew1');
     offline = false;
     expect(await api.restore(), isFalse);
     expect(vault.value, isNull);
@@ -101,6 +120,63 @@ void main() {
       expect(await api.logout(), isFalse);
       expect(vault.value, isNull);
       expect(api.token, isEmpty);
+    },
+  );
+  test('Resposta perdida repete o mesmo pedido salvo no cofre', () async {
+    final vault = Memory()..value = 'renew1';
+    final bodies = <String>[];
+    final api = Api(
+      store: vault,
+      httpClient: MockClient((req) async {
+        bodies.add(req.body);
+        expect(
+          jsonDecode(vault.value!)['attempt_id'],
+          jsonDecode(req.body)['attempt_id'],
+        );
+        if (bodies.length == 1) throw http.ClientException('offline');
+        return grant(2);
+      }),
+    );
+    expect(await api.restore(), isTrue);
+    expect(bodies.length, 2);
+    expect(bodies.first, bodies.last);
+    expect(vault.value, 'renew2');
+  });
+  test('Reabertura recupera a tentativa original sem criar outra', () async {
+    final vault = Memory()..value = 'renew1';
+    final bodies = <String>[];
+    final client = MockClient((req) async {
+      bodies.add(req.body);
+      if (bodies.length <= 2) throw http.ClientException('offline');
+      return grant(2);
+    });
+    await expectLater(
+      Api(store: vault, httpClient: client).restore(),
+      throwsA(isA<http.ClientException>()),
+    );
+    expect(await Api(store: vault, httpClient: client).restore(), isTrue);
+    expect(bodies.toSet().length, 1);
+    expect(vault.value, 'renew2');
+  });
+  test(
+    'Tentativa antiga ou relógio retrocedido pede login sem reenvio',
+    () async {
+      for (final delta in [-12000, 12000]) {
+        final vault = Memory()
+          ..value = jsonEncode({
+            'refresh_token': 'renew1',
+            'attempt_id': 'pendente',
+            'started': DateTime.now().millisecondsSinceEpoch + delta,
+          });
+        final api = Api(
+          store: vault,
+          httpClient: MockClient(
+            (req) async => throw StateError('envio indevido'),
+          ),
+        );
+        expect(await api.restore(), isFalse);
+        expect(vault.value, isNull);
+      }
     },
   );
 }

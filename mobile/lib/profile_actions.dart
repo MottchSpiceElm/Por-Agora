@@ -53,7 +53,7 @@ extension _ProfileActions on _Timeline {
   Widget profileActions() {
     final data = relation;
     if (data == null) {
-      if (busy) return const LinearProgressIndicator();
+      if (busy) return _TimelineSkeleton(true);
       return Column(
         children: [
           const Text('Perfil indisponível.'),

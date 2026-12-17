@@ -1,6 +1,6 @@
 ## Experiência
 
-1. **Entrar ou criar conta.** Escolha um nome com 3 a 24 letras minúsculas ASCII, dígitos ou sublinhado. A senha tem no mínimo 8 caracteres e no máximo 128 bytes. Argon2id protege a senha. O JWT HS256 fica em memória por até 15 minutos. Consulte [sessões](sessoes.md) para renovação e revogação.
+1. **Entrar ou criar conta.** O cadastro começa fechado e exige convite quando habilitado. Escolha um nome com 3 a 24 letras minúsculas ASCII, dígitos ou sublinhado. A senha tem no mínimo 8 caracteres e no máximo 128 bytes. Argon2id protege a senha. O JWT HS256 fica em memória por até 15 minutos. Consulte [sessões](sessoes.md) para renovação e revogação.
 2. **Trocar.** Selecione na galeria. O seletor solicita até 1280 × 1280. Desloque a janela quadrada pelo eixo mais longo da imagem. Fotos quadradas já preenchem a área. Escreva até 280 caracteres Unicode, escolha Só eu, Amigos ou Público e confirme. Até esse momento nada vai para a API. Sair da tela descarta o rascunho.
 3. **Feed.** Descobrir lista trocas públicas de contas acessíveis. Amigos lista publicações públicas ou de amigos das amizades aceitas. Puxe para atualizar ou carregue mais 10. Toque no nome para abrir a linha do tempo daquela pessoa. A foto anterior só aparece se o leitor puder acessar a troca anterior.
 4. **Perfil.** A primeira troca é a atual. Outros usuários veem a última permitida. Em ⋯, reutilize com nova legenda e audiência, ou exclua com confirmação. Excluir a atual promove a anterior. Excluir a última referência à imagem aciona a remoção dos dois arquivos. O vínculo anterior de um card fica vazio se o registro original for excluído.
@@ -19,12 +19,14 @@
 | mobile/lib/compose.dart e timeline.dart | Troca, feed, perfis e memórias |
 | mobile/android e mobile/ios | Projetos nativos gerados pelo Flutter |
 
-Todas as rotas exceto cadastro, login, renovação, saída e GET `/healthz` exigem `Authorization: Bearer <JWT>`. Público significa acessível a contas autenticadas sem bloqueio. A conta é identificada pelo token. A API decide a visibilidade com SQL em cada consulta, inclusive ao servir bytes. As tabelas não habilitam RLS. Restrinja o acesso ao PostgreSQL ao serviço.
+Todas as rotas exceto cadastro, login, GET /legal/notice, renovação, saída e GET `/healthz` exigem `Authorization: Bearer <JWT>`. Público significa acessível a contas autenticadas sem bloqueio. A conta é identificada pelo token. A API decide a visibilidade com SQL em cada consulta, inclusive ao servir bytes. As tabelas não habilitam RLS. Restrinja o acesso ao PostgreSQL ao serviço.
 
 | Método e caminho | Entrada ou resultado |
 |---|---|
-| POST /register ou /login | JSON com handle e password. Retorna handle, token, refresh_token e expires_in |
-| POST /refresh | Recebe refresh_token, troca a credencial e devolve o mesmo formato do login |
+| GET /legal/notice | Textos vigentes e suas versões SHA-256 |
+| POST /auth/register ou /register | Convite, declaração 18+, aceites e versões conforme o [contrato](consentimento.md). Retorna a sessão. |
+| POST /login | handle e password. Retorna handle, token, refresh_token e expires_in |
+| POST /refresh | Recebe refresh_token e attempt_id de 64 dígitos hexadecimais minúsculos. Ver [sessões](sessoes.md) para os limites de repetição |
 | POST /logout | Recebe refresh_token, revoga a sessão correspondente e retorna 204 |
 | POST /relations/{handle}/{action} | request, accept, remove, follow, unfollow, block ou unblock |
 | POST /swaps | Multipart com photo e details. Exemplo de details abaixo |

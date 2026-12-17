@@ -2,7 +2,9 @@
 import concurrent.futures
 import json
 import os
+from invite_lab import invited
 import secrets
+import time
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
@@ -33,26 +35,72 @@ def refresh(session):
 
 
 credentials = {'handle': 'ensaio_' + secrets.token_hex(5), 'password': secrets.token_hex(20)}
-a = call('register', credentials)
+a = call('register', invited(credentials))
 b = call('login', credentials)
 assert a['token'] != b['token'] and a['expires_in'] == 900
 call('feed', token=a['token'])
 call('feed', token=a['refresh_token'], codes=(401,))
 call('feed', token=a['token'] + 'x', codes=(401,))
 call('refresh', {'refresh_token': a['token']}, codes=(401,))
+
+
+def attempt(session):
+    return dict(refresh(session), attempt_id=secrets.token_hex(32))
+
+
+def denied(session):
+    call('feed', token=session['token'], codes=(401,))
+    call('refresh', attempt(session), codes=(401,))
+
+
+req = attempt(a)
+call('refresh', dict(req, attempt_id='bad'), codes=(400,))
 with concurrent.futures.ThreadPoolExecutor(2) as pool:
-    winners = list(filter(None, pool.map(
-        lambda _: call('refresh', refresh(a), codes=(200, 401)), range(2))))
-assert len(winners) == 1
-c = winners[0]
-assert c['refresh_token'] != a['refresh_token']
-call('refresh', refresh(a), codes=(401,))
-call('feed', token=c['token'])
+    first, second = list(pool.map(lambda _: call('refresh', req), range(2)))
+assert first == second and first['refresh_token'] != a['refresh_token']
+time.sleep(1.05)
+assert call('refresh', req) == first
+call('feed', token=first['token'])
+call('refresh', attempt(a), codes=(401,))
+denied(first)
+denied(a)
+call('feed', token=b['token'])
+
+# Antecessor antigo, inclusive com a mesma tentativa, após a segunda troca.
+c = call('login', credentials)
+old = attempt(c)
+d = call('refresh', old)
+e = call('refresh', attempt(d))
+call('refresh', old, codes=(401,))
+denied(e)
+
+# Disputa entre dois identificadores distintos revoga até o resultado vencedor.
+f = call('login', credentials)
+with concurrent.futures.ThreadPoolExecutor(2) as pool:
+    grants = list(filter(None, pool.map(lambda r: call('refresh', r, codes=(200, 401)),
+                                       [attempt(f), attempt(f)])))
+assert len(grants) == 1
+denied(grants[0])
+
+# Logout após perda da resposta, usando o token já consumido.
+g = call('login', credentials)
+h = call('refresh', attempt(g))
 for _ in range(2):
-    call('logout', refresh(c), codes=(204,))
-for previous in [a, c]:
-    call('feed', token=previous['token'], codes=(401,))
-call('refresh', refresh(c), codes=(401,))
+    call('logout', refresh(g), codes=(204,))
+denied(h)
+
+legacy = call('login', credentials)
+new = call('refresh', refresh(legacy))
+call('refresh', refresh(legacy), codes=(401,))
+denied(new)
+
+late = call('login', credentials)
+req = attempt(late)
+latest = call('refresh', req)
+time.sleep(10.2)
+call('refresh', req, codes=(401,))
+denied(latest)
 call('feed', token=b['token'])
 call('logout', refresh(b), codes=(204,))
-print('OK: sessão, concorrência, rotação, revogação e isolamento')
+denied(b)
+print('OK: idempotência, concorrência, reuso, expiração, logout e isolamento')
